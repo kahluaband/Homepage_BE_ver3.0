@@ -44,7 +44,7 @@ public class MailService {
         try {
             MimeMessageHelper mimeMessageHelper = new MimeMessageHelper(mimeMessage, false, "UTF-8");
             mimeMessageHelper.setTo(apply.getEmail()); // 메일 수신자
-            mimeMessageHelper.setSubject("kahluaband.com 에서 발송한 메일입니다."); // 메일 제목
+            mimeMessageHelper.setSubject("kahluaband.co.kr 에서 발송한 메일입니다."); // 메일 제목
             mimeMessageHelper.setText(setApplicantContext(apply, leaderInfo, applyInfo), true); // 메일 본문 내용, HTML 여부
             javaMailSender.send(mimeMessage);
 
@@ -86,7 +86,7 @@ public class MailService {
         try {
             MimeMessageHelper mimeMessageHelper = new MimeMessageHelper(mimeMessage, false, "UTF-8");
             mimeMessageHelper.setTo(ticket.getEmail()); // 메일 수신자
-            mimeMessageHelper.setSubject("kahluaband.com 에서 발송한 메일입니다."); // 메일 제목
+            mimeMessageHelper.setSubject("kahluaband.co.kr 에서 발송한 메일입니다."); // 메일 제목
             mimeMessageHelper.setText(setTicketContext(ticket, leaderInfo, performance), true); // 메일 본문 내용, HTML 여부
             javaMailSender.send(mimeMessage);
 

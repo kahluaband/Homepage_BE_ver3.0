@@ -14,7 +14,7 @@ public class PhotoDetailResponse {
     @Schema(description = "사진 ID", example = "200")
     private Long photoId;
 
-    @Schema(description = "오리지널(고화질) URL", example = "https://cdn.kahluaband.com/photo200.webp")
+    @Schema(description = "오리지널(고화질) URL", example = "https://cdn.example.com/photo200.webp")
     private String originalUrl;
 
     @Schema(description = "카테고리", example = "공연")
