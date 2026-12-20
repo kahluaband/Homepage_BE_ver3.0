@@ -54,3 +54,34 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: seungwon326/kahlua-backend:${{ github.sha }}
+
+  deploy:
+    name: Check EC2 SSH
+    needs: build-and-push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+
+    steps:
+      - name: Test SSH connection
+        shell: bash
+        env:
+          EC2_HOST: ${{ secrets.HOST_ID }}
+          EC2_USER: ${{ secrets.USERNAME }}
+          SSH_KEY: ${{ secrets.PRIVATE_KEY }}
+          HOST_KEY: ${{ vars.EC2_HOST_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          : "${EC2_HOST:?}" "${EC2_USER:?}" "${SSH_KEY:?}" "${HOST_KEY:?}"
+          
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > "$tmp/key"
+          printf 'kahlua %s\n' "$HOST_KEY" > "$tmp/known_hosts"
+          
+          ssh -T -i "$tmp/key" \
+            -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes \
+            -o HostKeyAlias=kahlua -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$tmp/known_hosts" \
+            "$EC2_USER@$EC2_HOST" 'echo "EC2 SSH OK"'
