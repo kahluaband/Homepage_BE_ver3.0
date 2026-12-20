@@ -3,5 +3,5 @@ package kahlua.KahluaProject.domain.user.repository;
 import kahlua.KahluaProject.domain.user.entity.Credential;
 import org.springframework.data.jpa.repository.JpaRepository;
 
-public interface CredentialRepository extends JpaRepository<Credential, Long> {
+public interface CredentialRepository extends JpaRepository<Credential, Integer> {
 }
