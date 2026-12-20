@@ -1,23 +1,165 @@
-name: Spring Boot & Gradle CD
+name: CD
 
 on:
   push:
-    branches: [ "main" ]
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kahlua-production
+  cancel-in-progress: false
 
 jobs:
-  cd:
-    uses: kjiyun/CI-CD-pipeline-standard/.github/workflows/java-gradle-cd.yml@master
-    # 참고: https://github.com/kjiyun/CI-CD-pipeline-standard
-    with:
-      java-version: "17"
-      distribution: "temurin"
-      image-name: kahlua-web
-      write-application-yml: true
-    secrets:
-      APPLICATION: ${{ secrets.APPLICATION }}
-      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-      DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
-      DOCKER_REPO: ${{ secrets.DOCKER_REPO }}
-      HOST_ID: ${{ secrets.HOST_ID }}
-      USERNAME: ${{ secrets.USERNAME }}
-      PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
+  build-and-push:
+    name: Build and push image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          java-version: '17'
+          distribution: temurin
+          cache: gradle
+
+      - name: Test and build JAR
+        run: ./gradlew --no-daemon --console=plain clean test bootJar
+
+      - name: Verify packaged Spring configuration
+        shell: bash
+        run: |
+          for file in application.yml application-prod.yml; do
+            unzip -p build/libs/*.jar "BOOT-INF/classes/$file" |
+              cmp - "src/main/resources/$file" > /dev/null
+          done
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: seungwon326/kahlua-backend:${{ github.sha }}
+
+  deploy:
+    name: Deploy to EC2
+    needs: build-and-push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Deploy Spring Boot
+        shell: bash
+        env:
+          EC2_HOST: ${{ secrets.HOST_ID }}
+          EC2_USER: ${{ secrets.USERNAME }}
+          SSH_KEY: ${{ secrets.PRIVATE_KEY }}
+          HOST_KEY: ${{ vars.EC2_HOST_PUBLIC_KEY }}
+          PROD_ENV: ${{ secrets.PROD_ENV }}
+        run: |
+          set -euo pipefail
+          : "${EC2_HOST:?}" "${EC2_USER:?}" "${SSH_KEY:?}" "${HOST_KEY:?}" "${PROD_ENV:?}"
+
+          # SSH 접속 준비
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > "$tmp/key"
+          printf 'kahlua %s\n' "$HOST_KEY" > "$tmp/known_hosts"
+
+          # EC2 접속 및 환경변수 전달
+          printf '%s\n' "$GITHUB_SHA" "$PROD_ENV" | ssh -T -i "$tmp/key" \
+            -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes \
+            -o HostKeyAlias=kahlua -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$tmp/known_hosts" \
+            "$EC2_USER@$EC2_HOST" '
+              set -eu
+              umask 077
+              cd /home/ubuntu
+
+              read -r tag
+              image="seungwon326/kahlua-backend:$tag"
+
+              # 환경변수 임시 저장
+              work=$(mktemp -d .kahlua.XXXXXXXX)
+              trap "rm -rf -- $work" EXIT
+              file="$work/web.env"
+              cat > "$file"
+
+              # 필수 환경변수 검증
+              for key in DB_URL DB_USERNAME DB_PASSWORD JWT_SECRET \
+                         MAIL_USERNAME MAIL_PASSWORD \
+                         GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET \
+                         GOOGLE_LOCAL_CLIENT_ID GOOGLE_LOCAL_CLIENT_SECRET; do
+                if ! grep -Eq "^${key}=[[:space:]]*[^[:space:]]" "$file"; then
+                  echo "Missing or empty: $key"
+                  exit 1
+                fi
+              done
+
+              # Spring Boot 전용 Compose 설정
+              override=docker-compose.override.yml
+              if [ -e "$override" ] && ! grep -qx "# kahlua-cd" "$override"; then
+                echo "Existing Compose override needs review"
+                exit 1
+              fi
+
+              cat > "$work/web.yml" <<EOF
+          # kahlua-cd
+          services:
+            web:
+              image: $image
+              env_file: !override [$file]
+              environment:
+                SPRING_PROFILES_ACTIVE: prod
+          EOF
+
+              # Compose 설정 검증
+              if ! docker compose -f docker-compose.yml -f "$work/web.yml" config -q web 2>/dev/null; then
+                echo "Invalid Compose configuration"
+                exit 1
+              fi
+
+              # 새 이미지 다운로드
+              docker pull "$image"
+
+              # 운영 환경변수 및 Compose 설정 적용
+              sed "s|$file|.kahlua-web.env|" "$work/web.yml" > "$work/live.yml"
+              mv "$file" .kahlua-web.env
+              mv "$work/live.yml" "$override"
+
+              # Spring Boot 컨테이너 교체
+              docker compose -f docker-compose.yml -f "$override" up -d --no-deps --no-build --pull never web
+
+              # Health Check
+              for i in $(seq 1 45); do
+                if curl -fsS --max-time 3 http://127.0.0.1:8080/actuator/health 2>/dev/null |
+                   grep -Eq "\"status\"[[:space:]]*:[[:space:]]*\"UP\""; then
+                  echo "Deployment OK"
+                  exit 0
+                fi
+                sleep 2
+              done
+
+              echo "Health check failed"
+              exit 1
+            '
