@@ -3,10 +3,14 @@ name: CD
 on:
   push:
     branches:
-      - chore/16-cicd-refactor
+      - main
 
 permissions:
   contents: read
+
+concurrency:
+  group: kahlua-production
+  cancel-in-progress: false
 
 jobs:
   build-and-push:
@@ -56,13 +60,13 @@ jobs:
           tags: seungwon326/kahlua-backend:${{ github.sha }}
 
   deploy:
-    name: Check PROD_ENV on EC2
+    name: Deploy to EC2
     needs: build-and-push
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 10
 
     steps:
-      - name: Verify required environment variables
+      - name: Deploy Spring Boot
         shell: bash
         env:
           EC2_HOST: ${{ secrets.HOST_ID }}
@@ -74,6 +78,7 @@ jobs:
           set -euo pipefail
           : "${EC2_HOST:?}" "${EC2_USER:?}" "${SSH_KEY:?}" "${HOST_KEY:?}" "${PROD_ENV:?}"
 
+          # SSH 접속 준비
           umask 077
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
@@ -81,17 +86,26 @@ jobs:
           printf '%s\n' "$SSH_KEY" | tr -d '\r' > "$tmp/key"
           printf 'kahlua %s\n' "$HOST_KEY" > "$tmp/known_hosts"
 
-          printf '%s\n' "$PROD_ENV" | ssh -T -i "$tmp/key" \
+          # EC2 접속 및 환경변수 전달
+          printf '%s\n' "$GITHUB_SHA" "$PROD_ENV" | ssh -T -i "$tmp/key" \
             -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes \
             -o HostKeyAlias=kahlua -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$tmp/known_hosts" \
             "$EC2_USER@$EC2_HOST" '
               set -eu
               umask 077
-              file=$(mktemp /tmp/kahlua-env.XXXXXXXX)
-              trap "rm -f -- $file" EXIT
+              cd /home/ubuntu
+
+              read -r tag
+              image="seungwon326/kahlua-backend:$tag"
+
+              # 환경변수 임시 저장
+              work=$(mktemp -d .kahlua.XXXXXXXX)
+              trap "rm -rf -- $work" EXIT
+              file="$work/web.env"
               cat > "$file"
 
+              # 필수 환경변수 검증
               for key in DB_URL DB_USERNAME DB_PASSWORD JWT_SECRET \
                          MAIL_USERNAME MAIL_PASSWORD \
                          GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET \
@@ -102,5 +116,50 @@ jobs:
                 fi
               done
 
-              echo "PROD_ENV OK"
+              # Spring Boot 전용 Compose 설정
+              override=docker-compose.override.yml
+              if [ -e "$override" ] && ! grep -qx "# kahlua-cd" "$override"; then
+                echo "Existing Compose override needs review"
+                exit 1
+              fi
+
+              cat > "$work/web.yml" <<EOF
+          # kahlua-cd
+          services:
+            web:
+              image: $image
+              env_file: !override [$file]
+              environment:
+                SPRING_PROFILES_ACTIVE: prod
+          EOF
+
+              # Compose 설정 검증
+              if ! docker compose -f docker-compose.yml -f "$work/web.yml" config -q web 2>/dev/null; then
+                echo "Invalid Compose configuration"
+                exit 1
+              fi
+
+              # 새 이미지 다운로드
+              docker pull "$image"
+
+              # 운영 환경변수 및 Compose 설정 적용
+              sed "s|$file|.kahlua-web.env|" "$work/web.yml" > "$work/live.yml"
+              mv "$file" .kahlua-web.env
+              mv "$work/live.yml" "$override"
+
+              # Spring Boot 컨테이너 교체
+              docker compose -f docker-compose.yml -f "$override" up -d --no-deps --no-build --pull never web
+
+              # Health Check
+              for i in $(seq 1 45); do
+                if curl -fsS --max-time 3 http://127.0.0.1:8080/actuator/health 2>/dev/null |
+                   grep -Eq "\"status\"[[:space:]]*:[[:space:]]*\"UP\""; then
+                  echo "Deployment OK"
+                  exit 0
+                fi
+                sleep 2
+              done
+
+              echo "Health check failed"
+              exit 1
             '
