@@ -14,7 +14,7 @@ public class PhotoItemResponse {
     @Schema(description = "사진 ID", example = "200")
     private Long photoId;
 
-    @Schema(description = "썸네일(저화질) URL", example = "https://cdn.kahluaband.com/thumb/photo200.webp")
+    @Schema(description = "썸네일(저화질) URL", example = "https://cdn.example.com/thumb/photo200.webp")
     private String thumbnailUrl;
 
     @Schema(description = "업로더 ID", example = "10")
