@@ -29,7 +29,7 @@ spring:
       client:
         registration:
           kakao:
-            redirect-uri: http://localhost:3000/callback
+            redirect-uri: https://kahluaband.co.kr/callback
 
           google-prod:
             redirect-uri: https://kahluaband.co.kr/login/oauth2/code/google
@@ -40,7 +40,7 @@ jwt:
     refresh-expiration-time: 2592000000
 
 kakao:
-  redirect_uri: http://localhost:3000/callback
+  redirect_uri: https://kahluaband.co.kr/callback
 
 management:
   endpoints:
