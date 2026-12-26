@@ -4,12 +4,10 @@ import kahlua.KahluaProject.domain.user.dto.request.UserProfileRequest;
 import kahlua.KahluaProject.domain.user.dto.response.UserListResponse;
 import kahlua.KahluaProject.domain.user.dto.response.UserProfileResponse;
 import kahlua.KahluaProject.domain.user.entity.ApprovalFilter;
-import kahlua.KahluaProject.domain.user.entity.Credential;
 import kahlua.KahluaProject.domain.user.entity.User;
 import kahlua.KahluaProject.domain.user.entity.UserType;
 import kahlua.KahluaProject.global.apipayload.code.status.ErrorStatus;
 import kahlua.KahluaProject.domain.user.converter.UserConverter;
-import kahlua.KahluaProject.domain.user.dto.request.SignUpRequest;
 import kahlua.KahluaProject.domain.user.dto.request.UserInfoRequest;
 import kahlua.KahluaProject.domain.user.dto.response.UserResponse;
 import kahlua.KahluaProject.global.exception.GeneralException;
@@ -28,15 +26,6 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class UserService {
     private final UserRepository userRepository;
-
-    @Transactional
-    public User createUser(Credential credential, SignUpRequest signUpRequest) {
-        userRepository.findByEmailAndDeletedAtIsNull(signUpRequest.getEmail()).ifPresent(existingUser -> {
-            throw new GeneralException(ErrorStatus.ALREADY_EXIST_USER);
-        });
-        User user = signUpRequest.toUser(credential);
-        return userRepository.save(user);
-    }
 
     public User getUserByEmail(String email) {
         return userRepository.findByEmailAndDeletedAtIsNull(email)
