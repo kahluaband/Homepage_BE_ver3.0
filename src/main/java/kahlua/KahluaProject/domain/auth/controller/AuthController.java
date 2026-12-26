@@ -4,11 +4,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.validation.Valid;
 import kahlua.KahluaProject.global.apipayload.ApiResponse;
 import kahlua.KahluaProject.global.apipayload.code.status.ErrorStatus;
-import kahlua.KahluaProject.domain.user.dto.request.SignInRequest;
-import kahlua.KahluaProject.domain.user.dto.request.SignUpRequest;
 import kahlua.KahluaProject.domain.user.dto.response.SignInResponse;
 import kahlua.KahluaProject.domain.user.dto.response.TokenResponse;
 import kahlua.KahluaProject.global.exception.GeneralException;
@@ -21,8 +18,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-
-import java.net.URI;
 
 @Tag(name = "인증", description = "사용자 회원가입/로그인/로그아웃/토큰재발급 등 인증과 관련된 API")
 @Slf4j
@@ -45,22 +40,6 @@ public class AuthController {
     @Operation(summary = "카카오 로그인", description = "카카오 로그인을 통한 회원가입 및 로그인")
     public ResponseEntity<SignInResponse> signInWithKakao(@RequestParam("code") String code, @RequestParam("redirectUri") String redirectUri) {
         return ResponseEntity.ok(socialLoginService.signInWithKakao(code, redirectUri));
-    }
-
-    @PostMapping("/sign-up")
-    @Operation(summary = "일반 회원가입", description = "사용자의 정보 입력 후 회원가입")
-    public ResponseEntity<?> signUp(@Valid @RequestBody SignUpRequest signUpRequest) {
-        return ResponseEntity
-                .created(URI.create("v1/auth/sign-up"))
-                .body(ApiResponse.onSuccess(authService.signUp(signUpRequest)));
-    }
-
-    @PostMapping("/sign-in")
-    @Operation(summary = "일반 로그인", description = "로그인 기능")
-    public ResponseEntity<?> signIn(@Valid @RequestBody SignInRequest signInRequest) {
-        return ResponseEntity
-                .ok()
-                .body(ApiResponse.onSuccess(authService.signIn(signInRequest)));
     }
 
     @PostMapping("/sign-out")

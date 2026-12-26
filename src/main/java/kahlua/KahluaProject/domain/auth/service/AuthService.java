@@ -2,15 +2,8 @@ package kahlua.KahluaProject.domain.auth.service;
 
 import kahlua.KahluaProject.domain.user.service.UserService;
 import kahlua.KahluaProject.global.apipayload.code.status.ErrorStatus;
-import kahlua.KahluaProject.domain.auth.converter.AuthConverter;
-import kahlua.KahluaProject.domain.user.converter.UserConverter;
-import kahlua.KahluaProject.domain.user.entity.Credential;
 import kahlua.KahluaProject.domain.user.entity.User;
-import kahlua.KahluaProject.domain.user.dto.request.SignInRequest;
-import kahlua.KahluaProject.domain.user.dto.request.SignUpRequest;
-import kahlua.KahluaProject.domain.user.dto.response.SignInResponse;
 import kahlua.KahluaProject.domain.user.dto.response.TokenResponse;
-import kahlua.KahluaProject.domain.user.dto.response.UserResponse;
 import kahlua.KahluaProject.global.exception.GeneralException;
 import kahlua.KahluaProject.global.redis.RedisClient;
 import kahlua.KahluaProject.global.security.jwt.JwtProvider;
@@ -24,28 +17,8 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class AuthService {
     private final UserService userService;
-    private final CredentialService credentialService;
     private final JwtProvider jwtProvider;
     private final RedisClient redisClient;
-
-    @Transactional
-    public UserResponse signUp(SignUpRequest signUpRequest) {
-        Credential credential = credentialService.createCredential(signUpRequest);
-        User user = userService.createUser(credential, signUpRequest);
-
-        return UserConverter.toUserResDto(user);
-    }
-
-    @Transactional
-    public SignInResponse signIn(SignInRequest signInRequest) {
-        User user = userService.getUserByEmail(signInRequest.getEmail());
-        credentialService.checkPassword(user, signInRequest.getPassword());
-
-        TokenResponse tokenResponse = jwtProvider.createToken(user);
-        redisClient.setValue(user.getEmail(), tokenResponse.getRefreshToken(), 1000 * 60 * 60 * 24 * 7L);
-
-        return AuthConverter.toSignInResDto(user, tokenResponse);
-    }
 
     @Transactional
     public void signOut(String refreshToken, String accessToken) {
